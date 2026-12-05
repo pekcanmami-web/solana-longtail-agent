@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solana Long-Tail Anomaly Agent</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📈</text></svg>">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root{--bg:#0e1116;--panel:#161b22;--line:#2a313c;--text:#e6edf3;--muted:#8b949e;
+        --high:#f85149;--medium:#d29922;--low:#3fb950;--accent:#9945ff;--accent2:#14f195}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;
+         padding:14px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+  h1{font-size:17px;margin:0;font-weight:650}
+  h1 span{background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .status{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:12.5px}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--muted);margin-right:6px}
+  .dot.live{background:var(--low);box-shadow:0 0 6px var(--low)}
+  main{display:grid;grid-template-columns:minmax(300px,420px) 1fr;gap:16px;padding:16px 20px;max-width:1300px;margin:0 auto}
+  @media(max-width:820px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px}
+  .list{max-height:calc(100vh - 150px);overflow:auto}
+  .item{display:flex;justify-content:space-between;gap:10px;padding:11px 14px;border-bottom:1px solid var(--line);cursor:pointer}
+  .item:last-child{border-bottom:0}
+  .item:hover,.item.sel{background:#1c232d}
+  .sym{font-weight:650}
+  .sub{color:var(--muted);font-size:12px;margin-top:2px}
+  .right{text-align:right;white-space:nowrap}
+  .badge{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;font-weight:650;text-transform:uppercase;border:1px solid}
+  .badge.high{color:var(--high);border-color:var(--high)}
+  .badge.medium{color:var(--medium);border-color:var(--medium)}
+  .badge.low{color:var(--low);border-color:var(--low)}
+  .badge.none{color:var(--muted);border-color:var(--line)}
+  .detail{padding:18px}
+  .detail h2{margin:0 0 4px;font-size:20px}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+  .chip{background:#0e1116;border:1px solid var(--line);border-radius:6px;padding:2px 8px;font-size:12px;color:var(--muted)}
+  .box{background:#0e1116;border:1px solid var(--line);border-radius:8px;padding:12px;margin-top:12px}
+  .box h3{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+  .box ul{margin:0;padding-left:18px}
+  .tabs{display:flex;gap:6px;margin:14px 0 6px}
+  .tabs button{background:#0e1116;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:3px 10px;cursor:pointer}
+  .tabs button.on{color:var(--text);border-color:var(--accent)}
+  .chartwrap{position:relative;height:260px}
+  .empty{padding:40px 20px;text-align:center;color:var(--muted)}
+  footer{max-width:1300px;margin:0 auto;padding:6px 20px 24px;color:var(--muted);font-size:12px}
+  a{color:var(--accent2)}
+</style>
+</head>
+<body>
+<header>
+  <h1><span>Solana Long-Tail</span> Anomaly Agent</h1>
+  <div class="status">
+    <div><span class="dot" id="dot"></span><span id="st-scan">connecting…</span></div>
+    <div id="st-tokens"></div>
+    <div id="st-model"></div>
+  </div>
+</header>
+<main>
+  <section class="card list" id="list"><div class="empty">Loading…</div></section>
+  <section class="card detail" id="detail"><div class="empty">Select a token to see the analysis.</div></section>
+</main>
+<footer>Data: <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko API</a> ·
+  AI summaries are generated from the metrics shown and are hypotheses, not facts or financial advice.</footer>
+
+<script>
+let items = [], selected = null, days = 1, chart = null;
+
+function fmtPrice(p){ if(p==null) return "–"; return "$" + (p >= 1 ? p.toFixed(2) : p.toPrecision(3)); }
+function ago(ts){ const s = Math.max(0, Date.now()/1000 - ts);
+  if(s < 90) return Math.round(s) + "s ago"; if(s < 5400) return Math.round(s/60) + "m ago";
+  return Math.round(s/3600) + "h ago"; }
+function el(tag, cls, text){ const e = document.createElement(tag); if(cls) e.className = cls; if(text != null) e.textContent = text; return e; }
+
+async function getJSON(url){ const r = await fetch(url); if(!r.ok) throw new Error(r.status); return r.json(); }
+
+async function refreshStatus(){
+  try{
+    const s = await getJSON("/api/status");
+    const fresh = s.last_scan && (s.now - s.last_scan) < s.poll_seconds * 3 + 30;
+    document.getElementById("dot").className = "dot" + (fresh ? " live" : "");
+    document.getElementById("st-scan").textContent = s.last_scan ? "last scan " + ago(s.last_scan) : (s.error ? "agent error" : "waiting for first scan…");
+    document.getElementById("st-tokens").textContent = s.tokens ? s.tokens + " tokens watched · " + s.alerts + " alerts" : "";
+    document.getElementById("st-model").textContent = s.model ? "AI: " + s.model : "AI: off";
+  }catch(e){ document.getElementById("st-scan").textContent = "offline"; }
+}
+
+function renderList(){
+  const list = document.getElementById("list"); list.replaceChildren();
+  if(!items.length){ list.append(el("div","empty","No anomalies yet. The agent needs one scan cycle.")); return; }
+  for(const a of items){
+    const row = el("div", "item" + (a.coin_id === selected ? " sel" : ""));
+    const left = el("div"); left.append(el("div","sym",a.symbol), el("div","sub", a.reasons.slice(0,2).join(" · ")));
+    const right = el("div","right");
+    const risk = a.risk || "none";
+    right.append(el("span","badge " + risk, a.risk || "no ai"), el("div","sub", fmtPrice(a.price) + " · " + ago(a.ts)));
+    row.append(left, right);
+    row.onclick = () => select(a.coin_id);
+    list.append(row);
+  }
+}
+
+function renderDetail(){
+  const d = document.getElementById("detail"); d.replaceChildren();
+  const a = items.find(x => x.coin_id === selected);
+  if(!a){ d.append(el("div","empty","Select a token to see the analysis.")); return; }
+  const head = el("div"); head.append(el("h2", null, a.symbol + "  "), el("span","badge " + (a.risk || "none"), a.risk ? a.risk + " risk" : "no ai analysis"));
+  d.append(head);
+  const chips = el("div","chips");
+  chips.append(el("span","chip","price " + fmtPrice(a.price)), el("span","chip","score " + a.score));
+  if(a.change_1h != null) chips.append(el("span","chip","1h " + a.change_1h.toFixed(1) + "%"));
+  chips.append(el("span","chip", a.hits + " alert" + (a.hits>1?"s":"") + " in window"));
+  d.append(chips);
+
+  const trig = el("div","box"); trig.append(el("h3",null,"Triggers")); const ul = el("ul");
+  a.reasons.forEach(r => ul.append(el("li",null,r))); trig.append(ul); d.append(trig);
+
+  if(a.summary){
+    const ai = el("div","box"); ai.append(el("h3",null,"AI analysis"), el("div",null,a.summary));
+    if(a.causes.length){ const u = el("ul"); u.style.marginTop = "8px"; a.causes.forEach(c => u.append(el("li",null,c))); ai.append(u); }
+    d.append(ai);
+  }
+
+  const tabs = el("div","tabs");
+  [[1,"24h"],[7,"7d"]].forEach(([n,label]) => {
+    const b = el("button", n === days ? "on" : "", label);
+    b.onclick = () => { days = n; renderDetail(); loadChart(a.coin_id); };
+    tabs.append(b);
+  });
+  d.append(tabs);
+  const wrap = el("div","chartwrap"); const cv = document.createElement("canvas"); wrap.append(cv); d.append(wrap);
+  const link = el("div","sub"); const l = document.createElement("a");
+  l.href = "https://www.coingecko.com/en/coins/" + encodeURIComponent(a.coin_id); l.target = "_blank"; l.rel = "noopener";
+  l.textContent = "Open on CoinGecko"; link.append(l); d.append(link);
+}
+
+async function loadChart(id){
+  const cv = document.querySelector("#detail canvas"); if(!cv) return;
+  if(chart){ chart.destroy(); chart = null; }
+  try{
+    const data = await getJSON("/api/chart/" + encodeURIComponent(id) + "?days=" + days);
+    if(id !== selected) return;
+    const labels = data.prices.map(p => new Date(p[0]).toLocaleString([], days === 1 ? {hour:"2-digit",minute:"2-digit"} : {month:"short",day:"numeric",hour:"2-digit"}));
+    chart = new Chart(cv, {
+      data: { labels, datasets: [
+        { type:"line", label:"Price (USD)", data:data.prices.map(p=>p[1]), borderColor:"#14f195", borderWidth:1.5, pointRadius:0, tension:.2, yAxisID:"y" },
+        { type:"bar", label:"Volume", data:data.volumes.map(v=>v[1]), backgroundColor:"rgba(153,69,255,.35)", yAxisID:"y2" }
+      ]},
+      options:{ responsive:true, maintainAspectRatio:false, interaction:{mode:"index",intersect:false},
+        plugins:{legend:{labels:{color:"#8b949e"}}},
+        scales:{ x:{ticks:{color:"#8b949e",maxTicksLimit:6},grid:{color:"#1c232d"}},
+                 y:{ticks:{color:"#8b949e"},grid:{color:"#1c232d"}},
+                 y2:{position:"right",display:false,suggestedMax:undefined} } }
+    });
+  }catch(e){ const w = cv.parentElement; w.replaceChildren(el("div","empty","Chart unavailable right now.")); }
+}
+
+function select(id){ selected = id; renderList(); renderDetail(); loadChart(id); }
+
+async function refreshList(){
+  try{
+    items = await getJSON("/api/anomalies?hours=24&limit=50");
+    renderList();
+    if(selected && !document.querySelector("#detail canvas")) renderDetail();
+  }catch(e){}
+}
+
+refreshStatus(); refreshList();
+setInterval(refreshStatus, 10000); setInterval(refreshList, 15000);
+</script>
+</body>
+</html>
