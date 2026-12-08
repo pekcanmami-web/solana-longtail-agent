@@ -8,7 +8,9 @@ from detector import AnomalyDetector
 
 
 def scan_once(client, det, con):
-    coins = [c for c in client.solana_markets() if c["symbol"].upper() not in config.EXCLUDE_SYMBOLS]
+    coins = [c for c in client.solana_markets()
+             if c["symbol"].upper() not in config.EXCLUDE_SYMBOLS | {"TSLA"}
+             and not any(k in c.get("name", "").lower() for k in ("tokenized", "xstock"))]
     by_id = {c["id"]: c for c in coins}
     found = [a for a in det.update(coins, time.time()) if a.score >= config.MIN_ALERT_SCORE]
     print(f"[{time.strftime('%H:%M:%S')}] {len(coins)} token tarandı, {len(found)} alarm")
