@@ -15,13 +15,20 @@ def scan_once(client, det, con):
 
     llm_budget = config.LLM_TOP_N
     for a in found:
-        analysis = None
+        analysis, onchain = None, None
         cooled = time.time() - db.last_analysis_ts(con, a.coin_id) > config.ANALYSIS_COOLDOWN
         if llm_budget > 0 and cooled:
-            analysis = analyze(a, by_id[a.coin_id])
+            try:
+                onchain = client.onchain_summary(a.coin_id)  # Solana onchain veri (CoinGecko /onchain)
+            except Exception as e:
+                print(f"  [onchain hatası] {a.symbol}: {e}")
+            analysis = analyze(a, by_id[a.coin_id], onchain)
             llm_budget -= 1
-        db.save(con, a, analysis)
+        db.save(con, a, analysis, onchain)
         print(f"  {a.symbol:<10} skor={a.score:<5} " + "; ".join(a.reasons))
+        if onchain and onchain.get("pool_count"):
+            print(f"     onchain: {onchain['pool_count']} pools, liquidity ${onchain['liquidity_usd']:,}, "
+                  f"24h buys/sells {onchain['buys_24h']}/{onchain['sells_24h']}")
         if analysis:
             print(f"     -> [{analysis['risk'].upper()}] {analysis['summary']}")
     state.status.update(last_scan=time.time(), tokens=len(coins), alerts=len(found),

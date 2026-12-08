@@ -8,6 +8,7 @@ class CoinGeckoClient:
         if not config.API_KEY:
             raise RuntimeError(".env içinde COINGECKO_API_KEY tanımlı değil")
         self.s = requests.Session()
+        self._mints = {}
         self.s.headers.update({config.KEY_HEADER: config.API_KEY, "accept": "application/json"})
 
     def _get(self, path, params=None, retries=3):
@@ -46,3 +47,46 @@ class CoinGeckoClient:
     def market_chart(self, coin_id, days=1):
         data = self._get(f"/coins/{coin_id}/market_chart", {"vs_currency": "usd", "days": days})
         return {"prices": data.get("prices", []), "volumes": data.get("total_volumes", [])}
+
+    def solana_mint(self, coin_id):
+        """CoinGecko coin id -> Solana mint adresi (yoksa None). Sonuç önbelleğe alınır."""
+        if coin_id in self._mints:
+            return self._mints[coin_id]
+        data = self._get(f"/coins/{coin_id}", {
+            "localization": "false", "tickers": "false", "market_data": "false",
+            "community_data": "false", "developer_data": "false"})
+        mint = (data.get("platforms") or {}).get("solana") or None
+        self._mints[coin_id] = mint
+        return mint
+
+    def onchain_summary(self, coin_id):
+        """Solana onchain havuz verisi (CoinGecko /onchain uçları). Yoksa None."""
+        mint = self.solana_mint(coin_id)
+        if not mint:
+            return None
+        data = self._get(f"/onchain/networks/solana/tokens/{mint}/pools", {"page": 1})
+        pools = [p.get("attributes") or {} for p in (data.get("data") or [])]
+        if not pools:
+            return None  # boş yanıt "havuz yok" demek değildir; veri yok sayılır
+
+        def num(x):
+            try:
+                return float(x)
+            except (TypeError, ValueError):
+                return 0.0
+
+        top = max(pools, key=lambda a: num(a.get("reserve_in_usd")))
+        tx = (top.get("transactions") or {}).get("h24") or {}
+        return {
+            "mint": mint,
+            "pool_count": len(pools),
+            "liquidity_usd": round(sum(num(a.get("reserve_in_usd")) for a in pools)),
+            "volume_24h_usd": round(sum(num((a.get("volume_usd") or {}).get("h24")) for a in pools)),
+            "top_pool": top.get("name"),
+            "top_pool_liquidity_usd": round(num(top.get("reserve_in_usd"))),
+            "top_pool_created_at": top.get("pool_created_at"),
+            "buys_24h": int(num(tx.get("buys"))),
+            "sells_24h": int(num(tx.get("sells"))),
+            "buyers_24h": int(num(tx.get("buyers"))),
+            "sellers_24h": int(num(tx.get("sellers"))),
+        }

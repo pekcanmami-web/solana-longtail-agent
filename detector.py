@@ -47,13 +47,13 @@ class AnomalyDetector:
         mcap = c.get("market_cap") or 0
         turnover = vol / mcap if mcap else 0
         if ch1 is not None and abs(ch1) >= config.CHANGE_1H_PCT:
-            reasons.append(f"1 saatte %{ch1:+.1f}")
+            reasons.append(f"{ch1:+.1f}% in 1h")
             score += abs(ch1) / config.CHANGE_1H_PCT
         if ch24 is not None and abs(ch24) >= config.CHANGE_24H_PCT:
-            reasons.append(f"24 saatte %{ch24:+.1f}")
+            reasons.append(f"{ch24:+.1f}% in 24h")
             score += abs(ch24) / config.CHANGE_24H_PCT
         if turnover >= config.TURNOVER_RATIO:
-            reasons.append(f"hacim/piyasa değeri oranı {turnover:.2f}")
+            reasons.append(f"volume/market cap ratio {turnover:.2f}")
             score += turnover / config.TURNOVER_RATIO
 
         # Katman 2: durumlu
@@ -64,10 +64,10 @@ class AnomalyDetector:
             vol_ratio = vol / base_vol if base_vol else 1.0
             move = (price - base_price) / base_price * 100 if base_price else 0.0
             if vol_ratio >= config.VOLUME_SPIKE_RATIO:
-                reasons.append(f"hacim medyanın {vol_ratio:.1f}x katı")
+                reasons.append(f"volume {vol_ratio:.1f}x its recent median")
                 score += vol_ratio / config.VOLUME_SPIKE_RATIO
             if abs(move) >= config.PRICE_MOVE_PCT:
-                reasons.append(f"fiyat pencere medyanından %{move:+.1f} saptı")
+                reasons.append(f"price {move:+.1f}% vs recent median")
                 score += abs(move) / config.PRICE_MOVE_PCT
 
         if not reasons:

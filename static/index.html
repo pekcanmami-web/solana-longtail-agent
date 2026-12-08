@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Solana Long-Tail Anomaly Agent</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📈</text></svg>">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <style>
   :root{--bg:#0e1116;--panel:#161b22;--line:#2a313c;--text:#e6edf3;--muted:#8b949e;
         --high:#f85149;--medium:#d29922;--low:#3fb950;--accent:#9945ff;--accent2:#14f195}
   *{box-sizing:border-box}
+  html{color-scheme:dark}
   body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
   header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;
          padding:14px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
@@ -62,7 +62,7 @@
   <section class="card list" id="list"><div class="empty">Loading…</div></section>
   <section class="card detail" id="detail"><div class="empty">Select a token to see the analysis.</div></section>
 </main>
-<footer>Data: <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko API</a> ·
+<footer><strong>Data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko API</a></strong> ·
   AI summaries are generated from the metrics shown and are hypotheses, not facts or financial advice.</footer>
 
 <script>
@@ -123,6 +123,22 @@ function renderDetail(){
     d.append(ai);
   }
 
+  if(a.onchain && a.onchain.pool_count){
+    const o = a.onchain, oc = el("div","box"); oc.append(el("h3",null,"Solana on-chain (CoinGecko onchain data)"));
+    const m = n => n == null ? "–" : "$" + Number(n).toLocaleString("en-US");
+    const ul2 = el("ul");
+    [o.pool_count + " pool" + (o.pool_count>1?"s":"") + " · liquidity " + m(o.liquidity_usd),
+     "24h pool volume " + m(o.volume_24h_usd),
+     "top pool " + (o.top_pool || "–") + " · liquidity " + m(o.top_pool_liquidity_usd),
+     "24h buys " + o.buys_24h + " / sells " + o.sells_24h + " (" + o.buyers_24h + " buyers, " + o.sellers_24h + " sellers)"
+    ].forEach(t => ul2.append(el("li",null,t)));
+    oc.append(ul2);
+    if(o.mint){ const mm = el("div","sub"); mm.style.marginTop = "6px"; const ml = document.createElement("a");
+      ml.href = "https://solscan.io/token/" + encodeURIComponent(o.mint); ml.target = "_blank"; ml.rel = "noopener";
+      ml.textContent = "mint " + o.mint.slice(0,4) + "…" + o.mint.slice(-4) + " on Solscan"; mm.append(ml); oc.append(mm); }
+    d.append(oc);
+  }
+
   const tabs = el("div","tabs");
   [[1,"24h"],[7,"7d"]].forEach(([n,label]) => {
     const b = el("button", n === days ? "on" : "", label);
@@ -142,17 +158,18 @@ async function loadChart(id){
   try{
     const data = await getJSON("/api/chart/" + encodeURIComponent(id) + "?days=" + days);
     if(id !== selected) return;
+    const vmax = Math.max(...data.volumes.map(v => v[1]));
     const labels = data.prices.map(p => new Date(p[0]).toLocaleString([], days === 1 ? {hour:"2-digit",minute:"2-digit"} : {month:"short",day:"numeric",hour:"2-digit"}));
     chart = new Chart(cv, {
       data: { labels, datasets: [
-        { type:"line", label:"Price (USD)", data:data.prices.map(p=>p[1]), borderColor:"#14f195", borderWidth:1.5, pointRadius:0, tension:.2, yAxisID:"y" },
-        { type:"bar", label:"Volume", data:data.volumes.map(v=>v[1]), backgroundColor:"rgba(153,69,255,.35)", yAxisID:"y2" }
+        { type:"line", label:"Price (USD)", data:data.prices.map(p=>p[1]), borderColor:"#14f195", borderWidth:1.8, pointRadius:0, tension:.2, yAxisID:"y", order:0 },
+        { type:"bar", label:"Volume", data:data.volumes.map(v=>v[1]), backgroundColor:"rgba(153,69,255,.35)", yAxisID:"y2", order:1 }
       ]},
       options:{ responsive:true, maintainAspectRatio:false, interaction:{mode:"index",intersect:false},
         plugins:{legend:{labels:{color:"#8b949e"}}},
         scales:{ x:{ticks:{color:"#8b949e",maxTicksLimit:6},grid:{color:"#1c232d"}},
                  y:{ticks:{color:"#8b949e"},grid:{color:"#1c232d"}},
-                 y2:{position:"right",display:false,suggestedMax:undefined} } }
+                 y2:{position:"right",display:false,max:(isFinite(vmax) && vmax > 0) ? vmax * 3.5 : undefined} } }
     });
   }catch(e){ const w = cv.parentElement; w.replaceChildren(el("div","empty","Chart unavailable right now.")); }
 }
@@ -162,6 +179,7 @@ function select(id){ selected = id; renderList(); renderDetail(); loadChart(id);
 async function refreshList(){
   try{
     items = await getJSON("/api/anomalies?hours=24&limit=50");
+    if(!selected && items.length){ select(items[0].coin_id); return; }
     renderList();
     if(selected && !document.querySelector("#detail canvas")) renderDetail();
   }catch(e){}

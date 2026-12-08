@@ -4,6 +4,13 @@ import time
 import config
 
 
+def _loads(v, default):
+    try:
+        return json.loads(v) if v else default
+    except (TypeError, ValueError):
+        return default
+
+
 def connect():
     con = sqlite3.connect(config.DB_PATH)
     con.row_factory = sqlite3.Row
@@ -18,23 +25,28 @@ def connect():
         reasons TEXT,
         risk TEXT,
         summary TEXT,
-        causes TEXT
+        causes TEXT,
+        onchain TEXT
     )""")
+    cols = {r[1] for r in con.execute("PRAGMA table_info(anomalies)")}
+    if "onchain" not in cols:  # eski veritabanlarını yükselt
+        con.execute("ALTER TABLE anomalies ADD COLUMN onchain TEXT")
     con.execute("CREATE INDEX IF NOT EXISTS idx_anom_ts ON anomalies(ts DESC)")
     con.execute("CREATE INDEX IF NOT EXISTS idx_anom_coin ON anomalies(coin_id, ts DESC)")
     con.commit()
     return con
 
 
-def save(con, a, analysis=None):
+def save(con, a, analysis=None, onchain=None):
     analysis = analysis or {}
     con.execute(
-        "INSERT INTO anomalies (ts, coin_id, symbol, price, score, change_1h, reasons, risk, summary, causes) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO anomalies (ts, coin_id, symbol, price, score, change_1h, reasons, risk, summary, causes, onchain) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
         (time.time(), a.coin_id, a.symbol, a.price, a.score, a.change_1h,
          json.dumps(a.reasons, ensure_ascii=False),
          analysis.get("risk"), analysis.get("summary"),
-         json.dumps(analysis.get("causes", []), ensure_ascii=False)))
+         json.dumps(analysis.get("causes", []), ensure_ascii=False),
+         json.dumps(onchain, ensure_ascii=False) if onchain else None))
     con.commit()
 
 
@@ -46,36 +58,37 @@ def last_analysis_ts(con, coin_id):
     return row["t"] or 0
 
 
+def _row(r):
+    d = dict(r)
+    d["reasons"] = _loads(d.get("reasons"), [])
+    d["causes"] = _loads(d.get("causes"), [])
+    d["onchain"] = _loads(d.get("onchain"), None)
+    return d
+
+
 def recent(con, limit=50):
     rows = con.execute("SELECT * FROM anomalies ORDER BY ts DESC LIMIT ?", (limit,)).fetchall()
-    out = []
-    for r in rows:
-        d = dict(r)
-        d["reasons"] = json.loads(d["reasons"] or "[]")
-        d["causes"] = json.loads(d["causes"] or "[]")
-        out.append(d)
-    return out
+    return [_row(r) for r in rows]
 
 
 def dashboard(con, hours=24, limit=50):
-    """Token başına tek satır: en yeni kayıt, ama en son LLM analiziyle birleştirilmiş. Skora göre sıralı."""
+    """Token başına tek satır: en yeni kayıt, ama en son LLM analizi ve onchain verisiyle birleştirilmiş."""
     since = time.time() - hours * 3600
     rows = con.execute(
         "SELECT * FROM anomalies WHERE ts >= ? ORDER BY ts DESC LIMIT 2000", (since,)
     ).fetchall()
     per_coin = {}
     for r in rows:
-        d = dict(r)
-        d["reasons"] = json.loads(d["reasons"] or "[]")
-        d["causes"] = json.loads(d["causes"] or "[]")
+        d = _row(r)
         cur = per_coin.get(d["coin_id"])
         if cur is None:
             d["hits"] = 1
             per_coin[d["coin_id"]] = d
-        else:
-            cur["hits"] += 1
-            if not cur["summary"] and d["summary"]:  # eski analizi taşı
-                cur["risk"], cur["summary"], cur["causes"] = d["risk"], d["summary"], d["causes"]
-                cur["analysis_ts"] = d["ts"]
+            continue
+        cur["hits"] += 1
+        if not cur["summary"] and d["summary"]:  # eski analizi taşı
+            cur["risk"], cur["summary"], cur["causes"] = d["risk"], d["summary"], d["causes"]
+        if not cur["onchain"] and d["onchain"]:
+            cur["onchain"] = d["onchain"]
     out = sorted(per_coin.values(), key=lambda d: d["score"] or 0, reverse=True)
     return out[:limit]

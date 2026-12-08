@@ -6,7 +6,9 @@ URL = "https://api.groq.com/openai/v1/chat/completions"
 
 SYSTEM = (
     "You are a crypto market analyst specializing in low-liquidity Solana tokens. "
-    "You receive CoinGecko-derived metrics for one token that triggered an anomaly detector. "
+    "You receive CoinGecko-derived metrics for one token that triggered an anomaly detector, "
+    "and when available Solana onchain pool data (liquidity, 24h volume, buy/sell counts). "
+    "If onchain data is absent from the input, it was simply not available: never infer that the token has no pools or no liquidity from its absence. "
     "Use ONLY the data given; do not invent news, partnerships or events. "
     "Say what the pattern looks like (e.g. pump, dump, volume-driven churn, thin liquidity) "
     "and what is uncertain. This is not financial advice. "
@@ -18,7 +20,7 @@ SYSTEM = (
 )
 
 
-def analyze(a, coin):
+def analyze(a, coin, onchain=None):
     """Tek bir anomaliyi Groq ile yorumlar. Hata olursa None döner, ajan çalışmaya devam eder."""
     if not config.GROQ_API_KEY:
         return None
@@ -33,6 +35,8 @@ def analyze(a, coin):
         "detector_score": a.score,
         "triggers": a.reasons,
     }
+    if onchain:
+        facts["solana_onchain"] = onchain
     try:
         body = {
             "model": config.GROQ_MODEL,
