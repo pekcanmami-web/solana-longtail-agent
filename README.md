@@ -9,14 +9,15 @@ Built for the **Long Tail hackathon** (CoinGecko API × Superteam, 1–15 Dec 20
 ![Dashboard](docs/screenshot.png)
 
 ## Submission details
-
 | | |
 |---|---|
 | **Project name** | Solana Long-Tail Anomaly Agent |
 | **Track** | AI Agents |
 | **Repository** | https://github.com/pekcanmami-web/solana-longtail-agent |
-| **Demo video** | [add link] |
-| **Team on X** | [add handle] |
+| **Live demo** | https://solana-longtail-agent.onrender.com (free hosting: first load may take about a minute) |
+| **Demo video** | https://youtu.be/Ran1cZzDauA |
+| **Team on X** | [@Omerajuz](https://x.com/Omerajuz) |
+
 
 **Role of the CoinGecko API.** CoinGecko is the agent's data source end to end:
 - `/coins/markets` (category `solana-ecosystem`, with 1h/24h change) is polled every cycle to discover and screen long-tail Solana tokens.
