@@ -44,7 +44,7 @@ CoinGecko API ──► Detector ──► Onchain enrichment ──► Groq LLM
    - *Rolling window:* volume ≥ 3× its own recent median, or price ≥ 10% away from its recent median. Starts after a few scans.
    - Liquid-staking tokens and tokenized assets are excluded (`EXCLUDE_SYMBOLS` in `config.py`) because they trip the volume rules without being real pump behavior.
 3. **On-chain enrichment.** For the alerts that will be analyzed, the agent looks up the Solana mint and pulls pool data from CoinGecko's onchain API.
-4. **AI analysis (Groq).** The highest-scoring new alerts go to an LLM together with the market and on-chain metrics. It returns a risk level (low / medium / high), a two-sentence summary and up to three hypotheses. The prompt forbids inventing news or events, and the dashboard labels the output as hypotheses. Each token is analyzed at most once per 30 minutes and at most 3 tokens per cycle, which keeps the agent inside free-tier rate limits. If the LLM or on-chain call fails, the alert is still stored.
+4. **AI analysis (Groq).** The highest-scoring new alerts go to an LLM together with the market and on-chain metrics. It returns a risk level (low / medium / high), a two-sentence summary and up to three hypotheses. The prompt forbids inventing news or events, and the dashboard labels the output as hypotheses. Each token is analyzed at most once per 3 hours and at most 1 token per cycle, which keeps the agent inside free-tier rate limits. If the LLM or on-chain call fails, the alert is still stored.
 5. **Dashboard.** FastAPI serves a single-page app: ranked alerts, trigger reasons, AI analysis, Solana on-chain stats and a 24h/7d price and volume chart per token.
 
 ## Quick start

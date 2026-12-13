@@ -27,8 +27,8 @@ TURNOVER_RATIO = 0.5     # 24s hacim / piyasa değeri >= 0.5
 # --- Gün 3-4: alarm filtresi, LLM ve veritabanı ---
 MIN_ALERT_SCORE = 4.0          # bunun altındaki anomaliler kaydedilmez
 EXCLUDE_SYMBOLS = {"BBSOL", "COINX", "JITOSOL", "MSOL", "BSOL", "JUPSOL", "HSOL", "INF"}  # LST / tokenize varlıklar
-LLM_TOP_N = 3                  # her turda en fazla kaç anomali LLM'e gider
-ANALYSIS_COOLDOWN = 1800       # aynı token için tekrar analiz bekleme süresi (sn)
+LLM_TOP_N = 1                  # her turda en fazla kaç anomali LLM'e gider
+ANALYSIS_COOLDOWN = 10800      # aynı token için tekrar analiz bekleme süresi (sn)
 DB_PATH = "agent.db"
 
 import os as _os
