@@ -131,6 +131,7 @@ function renderDetail(){
 
   if(a.summary){
     const ai = el("div","box"); ai.append(el("h3",null,"AI analysis"), el("div",null,a.summary));
+    if(a.analysis_ts){ const n = el("div","sub","Generated " + ago(a.analysis_ts) + " from the data at that time; live figures may differ."); n.style.marginTop = "6px"; ai.append(n); }
     if(a.causes.length){ const u = el("ul"); u.style.marginTop = "8px"; a.causes.forEach(c => u.append(el("li",null,c))); ai.append(u); }
     L.append(ai);
   }
