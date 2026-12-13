@@ -83,11 +83,13 @@ def dashboard(con, hours=24, limit=50):
         cur = per_coin.get(d["coin_id"])
         if cur is None:
             d["hits"] = 1
+            d["analysis_ts"] = d["ts"] if d["summary"] else None
             per_coin[d["coin_id"]] = d
             continue
         cur["hits"] += 1
         if not cur["summary"] and d["summary"]:  # eski analizi taşı
             cur["risk"], cur["summary"], cur["causes"] = d["risk"], d["summary"], d["causes"]
+            cur["analysis_ts"] = d["ts"]
         if not cur["onchain"] and d["onchain"]:
             cur["onchain"] = d["onchain"]
     out = sorted(per_coin.values(), key=lambda d: d["score"] or 0, reverse=True)
